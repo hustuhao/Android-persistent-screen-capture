@@ -37,6 +37,8 @@ GraphicBuffer/AHardwareBuffer lock → remove row padding → PSC1 response
 
 - The process and Binder thread pool are initialized once.
 - Every capture request asks SurfaceFlinger for a new frame; no stale-frame cache.
+- Java capture failures retain the exception class, message, stack and cause chain in stderr and the
+  bounded PSC1 error response.
 - Only one capture call runs at once.
 - CaptureActor queue, Surface capture, GraphicBuffer copy and total latency are reported separately.
 - Socket I/O does not execute on the capture worker.

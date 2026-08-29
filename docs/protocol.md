@@ -49,3 +49,8 @@ channel ordering.
 
 Limits: error text 4 KiB, payload 256 MiB, capture queue and active client count are configured at
 server startup.
+
+The Android `app_process` backend includes the Java exception class, message, stack and cause chain
+in capture-failure error text when `SurfaceControl.captureDisplay()` or `HardwareBuffer.close()`
+throws. The service writes the complete stack to stderr and truncates the PSC1 error at a valid UTF-8
+boundary to the 4 KiB protocol limit.

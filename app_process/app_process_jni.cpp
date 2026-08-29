@@ -31,6 +31,145 @@ std::uint64_t elapsedNs(Clock::time_point start, Clock::time_point end) {
           .count());
 }
 
+std::string boundedError(std::string value) {
+  if (value.size() <= psc::kMaxErrorSize)
+    return value;
+  constexpr const char kSuffix[] = "\n... [truncated]";
+  const std::size_t byte_limit = psc::kMaxErrorSize - sizeof(kSuffix) + 1;
+  std::size_t cursor = 0;
+  std::size_t valid_end = 0;
+  while (cursor < value.size() && cursor < byte_limit) {
+    const auto first = static_cast<unsigned char>(value[cursor]);
+    std::size_t width = 1;
+    if ((first & 0x80U) == 0U) {
+      width = 1;
+    } else if ((first & 0xE0U) == 0xC0U) {
+      width = 2;
+    } else if ((first & 0xF0U) == 0xE0U) {
+      width = 3;
+    } else if ((first & 0xF8U) == 0xF0U) {
+      width = 4;
+    }
+    if (cursor + width > byte_limit || cursor + width > value.size())
+      break;
+    valid_end = cursor + width;
+    cursor += width;
+  }
+  value.resize(valid_end);
+  value.append(kSuffix);
+  return value;
+}
+
+void appendUtf8(std::string &output, std::uint32_t codepoint) {
+  if (codepoint <= 0x7FU) {
+    output.push_back(static_cast<char>(codepoint));
+  } else if (codepoint <= 0x7FFU) {
+    output.push_back(static_cast<char>(0xC0U | (codepoint >> 6U)));
+    output.push_back(static_cast<char>(0x80U | (codepoint & 0x3FU)));
+  } else if (codepoint <= 0xFFFFU) {
+    output.push_back(static_cast<char>(0xE0U | (codepoint >> 12U)));
+    output.push_back(static_cast<char>(0x80U | ((codepoint >> 6U) & 0x3FU)));
+    output.push_back(static_cast<char>(0x80U | (codepoint & 0x3FU)));
+  } else {
+    output.push_back(static_cast<char>(0xF0U | (codepoint >> 18U)));
+    output.push_back(static_cast<char>(0x80U | ((codepoint >> 12U) & 0x3FU)));
+    output.push_back(static_cast<char>(0x80U | ((codepoint >> 6U) & 0x3FU)));
+    output.push_back(static_cast<char>(0x80U | (codepoint & 0x3FU)));
+  }
+}
+
+std::string javaStringToUtf8(JNIEnv *env, jstring value) {
+  if (value == nullptr)
+    return {};
+  const jsize length = env->GetStringLength(value);
+  const jchar *utf16 = env->GetStringChars(value, nullptr);
+  if (utf16 == nullptr) {
+    if (env->ExceptionCheck())
+      env->ExceptionClear();
+    return {};
+  }
+  std::string result;
+  result.reserve(static_cast<std::size_t>(length) * 3U);
+  for (jsize index = 0; index < length; ++index) {
+    std::uint32_t codepoint = utf16[index];
+    if (codepoint >= 0xD800U && codepoint <= 0xDBFFU &&
+        index + 1 < length) {
+      const std::uint32_t low = utf16[index + 1];
+      if (low >= 0xDC00U && low <= 0xDFFFU) {
+        codepoint = 0x10000U + ((codepoint - 0xD800U) << 10U) +
+                    (low - 0xDC00U);
+        ++index;
+      } else {
+        codepoint = 0xFFFDU;
+      }
+    } else if (codepoint >= 0xD800U && codepoint <= 0xDFFFU) {
+      codepoint = 0xFFFDU;
+    }
+    appendUtf8(result, codepoint);
+  }
+  env->ReleaseStringChars(value, utf16);
+  return result;
+}
+
+std::string consumeJavaException(JNIEnv *env, const char *operation) {
+  jthrowable throwable = env->ExceptionOccurred();
+  env->ExceptionClear();
+  if (throwable == nullptr)
+    return std::string(operation) + " threw an unavailable Java exception";
+
+  std::string stack;
+  jclass log_class = env->FindClass("android/util/Log");
+  if (log_class != nullptr) {
+    jmethodID stack_method = env->GetStaticMethodID(
+        log_class, "getStackTraceString",
+        "(Ljava/lang/Throwable;)Ljava/lang/String;");
+    if (stack_method != nullptr) {
+      auto stack_string = static_cast<jstring>(
+          env->CallStaticObjectMethod(log_class, stack_method, throwable));
+      if (!env->ExceptionCheck())
+        stack = javaStringToUtf8(env, stack_string);
+      else
+        env->ExceptionClear();
+      if (stack_string != nullptr)
+        env->DeleteLocalRef(stack_string);
+    } else if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+    }
+    env->DeleteLocalRef(log_class);
+  } else if (env->ExceptionCheck()) {
+    env->ExceptionClear();
+  }
+
+  if (stack.empty()) {
+    jclass throwable_class = env->FindClass("java/lang/Throwable");
+    if (throwable_class != nullptr) {
+      jmethodID to_string = env->GetMethodID(
+          throwable_class, "toString", "()Ljava/lang/String;");
+      if (to_string != nullptr) {
+        auto text = static_cast<jstring>(
+            env->CallObjectMethod(throwable, to_string));
+        if (!env->ExceptionCheck())
+          stack = javaStringToUtf8(env, text);
+        else
+          env->ExceptionClear();
+        if (text != nullptr)
+          env->DeleteLocalRef(text);
+      } else if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+      }
+      env->DeleteLocalRef(throwable_class);
+    } else if (env->ExceptionCheck()) {
+      env->ExceptionClear();
+    }
+  }
+  env->DeleteLocalRef(throwable);
+
+  if (stack.empty())
+    stack = "Java exception detail unavailable";
+  std::fprintf(stderr, "%s failed:\n%s\n", operation, stack.c_str());
+  return boundedError(std::string(operation) + " failed:\n" + stack);
+}
+
 psc::Response failure(std::uint32_t request_id, std::string error,
                       Clock::time_point total_start,
                       std::uint64_t capture_ns = 0) {
@@ -40,7 +179,7 @@ psc::Response failure(std::uint32_t request_id, std::string error,
   response.request_id = request_id;
   response.capture_ns = capture_ns;
   response.total_ns = elapsedNs(total_start, Clock::now());
-  response.error = std::move(error);
+  response.error = boundedError(std::move(error));
   return response;
 }
 
@@ -140,9 +279,8 @@ public:
     const auto capture_end = Clock::now();
     response.capture_ns = elapsedNs(capture_start, capture_end);
     if (env->ExceptionCheck()) {
-      env->ExceptionDescribe();
-      env->ExceptionClear();
-      return failure(request_id, "SurfaceControl capture threw an exception",
+      return failure(request_id,
+                     consumeJavaException(env, "SurfaceControl capture"),
                      total_start, response.capture_ns);
     }
     if (java_buffer == nullptr)
@@ -218,9 +356,8 @@ public:
     env->CallVoidMethod(java_buffer, close_method_);
     env->DeleteLocalRef(java_buffer);
     if (env->ExceptionCheck()) {
-      env->ExceptionDescribe();
-      env->ExceptionClear();
-      return failure(request_id, "HardwareBuffer close threw an exception",
+      return failure(request_id,
+                     consumeJavaException(env, "HardwareBuffer close"),
                      total_start, response.capture_ns);
     }
     const auto copy_end = Clock::now();
