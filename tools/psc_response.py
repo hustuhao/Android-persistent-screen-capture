@@ -11,6 +11,8 @@ HEADER = struct.Struct("<4sHHHHIIQIIIIIQQQQII")
 MAGIC = b"PSC1"
 VERSION = 1
 STATUS_OK = 0
+ACTION_CAPTURE = 1
+ACTION_PING = 2
 MAX_ERROR_SIZE = 4096
 MAX_PAYLOAD_SIZE = 256 * 1024 * 1024
 
@@ -100,6 +102,10 @@ def bytes_per_pixel(pixel_format: int) -> int:
 def validate_capture(response: Response) -> None:
     if response.status != STATUS_OK:
         raise ValueError(f"capture failed with status={response.status}: {response.error}")
+    if response.action != ACTION_CAPTURE:
+        raise ValueError(f"expected capture action, got {response.action}")
+    if response.width <= 0 or response.height <= 0:
+        raise ValueError("capture dimensions must be positive")
     bpp = bytes_per_pixel(response.pixel_format)
     if bpp != 4:
         raise ValueError(f"expected a 4-byte pixel format, got {response.pixel_format}")
@@ -108,3 +114,12 @@ def validate_capture(response: Response) -> None:
         raise ValueError(f"payload size {len(response.payload)} != expected {expected}")
     if response.stride_pixels != response.width:
         raise ValueError("wire payload must not contain GraphicBuffer stride padding")
+
+
+def validate_ping(response: Response) -> None:
+    if response.status != STATUS_OK:
+        raise ValueError(f"ping failed with status={response.status}: {response.error}")
+    if response.action != ACTION_PING:
+        raise ValueError(f"expected ping action, got {response.action}")
+    if response.payload or response.error:
+        raise ValueError("successful ping must not contain a response body")
