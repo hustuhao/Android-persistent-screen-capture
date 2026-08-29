@@ -180,7 +180,8 @@ bool Server::peerAllowed(int client_fd) const {
       0) {
     return false;
   }
-  return credentials.uid == 0 || credentials.uid == options_.allowed_uid;
+  return credentials.uid == 0 ||
+         credentials.uid == static_cast<uid_t>(options_.allowed_uid);
 }
 
 void Server::handleClient(int client_fd) {
