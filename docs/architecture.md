@@ -10,10 +10,12 @@ Socket I/O thread ── ping / validation / response
 Single CaptureActor worker
     │
     ▼
-ScreenshotClient::captureDisplay
+Android 12 capture adapter
+    ├─ AOSP native: ScreenshotClient::captureDisplay
+    └─ app_process: SurfaceControl.captureDisplay
     │
     ▼
-SurfaceFlinger → GraphicBuffer → packed native 4-byte pixels
+SurfaceFlinger → GraphicBuffer/AHardwareBuffer → packed native 4-byte pixels
 ```
 
 The server is persistent, but frame production is request-driven. It does not continuously capture,
@@ -29,9 +31,14 @@ is already local. Both can be added later only after measurements show a benefit
 ## Compatibility boundary
 
 `ScreenshotClient`, `SurfaceComposerClient` and `GraphicBuffer` are Android platform APIs, not stable
-NDK APIs. The binary must be built inside a matching AOSP platform tree. Android 12 is the first and
-only target of this prototype. OEM or emulator framework ABI differences can still prevent a binary
-built from generic AOSP from running; `/system/bin/screencap` remains the compatibility fallback.
+NDK APIs. The pure native binary must be built inside a matching AOSP platform tree. The Android 12
+app_process adapter avoids that link-time boundary by reflecting the ROM's own hidden Java
+`SurfaceControl` API, then maps the result with the public NDK `AHardwareBuffer` API. Hidden Java APIs
+remain version-specific, so Android 12 is still the only target and `/system/bin/screencap` remains
+the compatibility fallback.
+
+Both adapters feed the same `CaptureBackend` contract. The CaptureActor, bounded queue, peer checks,
+wire protocol and client are shared. Neither adapter continuously captures or caches a stale frame.
 
 ## Security boundary
 

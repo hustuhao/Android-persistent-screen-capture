@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
-from psc_response import HEADER, decode, validate_capture  # noqa: E402
+from psc_response import HEADER, decode, validate_capture, validate_ping  # noqa: E402
 
 
 class ProtocolTest(unittest.TestCase):
@@ -51,6 +51,21 @@ class ProtocolTest(unittest.TestCase):
     def test_rejects_trailing_bytes(self) -> None:
         with self.assertRaisesRegex(ValueError, "trailing"):
             decode(self.response(bytes(8)) + b"extra")
+
+    def test_decode_and_validate_ping(self) -> None:
+        encoded = HEADER.pack(
+            b"PSC1", 1, 0, 2, 0, 43, HEADER.size, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        )
+        response = decode(encoded)
+        validate_ping(response)
+        self.assertEqual(43, response.request_id)
+
+    def test_capture_validator_rejects_ping_action(self) -> None:
+        encoded = bytearray(self.response(bytes(8)))
+        struct.pack_into("<H", encoded, 8, 2)
+        with self.assertRaisesRegex(ValueError, "capture action"):
+            validate_capture(decode(bytes(encoded)))
 
 
 if __name__ == "__main__":

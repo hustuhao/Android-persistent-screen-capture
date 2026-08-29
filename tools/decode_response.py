@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from psc_response import decode, validate_capture
+from psc_response import ACTION_CAPTURE, ACTION_PING, decode, validate_capture, validate_ping
 
 
 def main() -> int:
@@ -17,9 +17,17 @@ def main() -> int:
     args = parser.parse_args()
 
     response = decode(args.response.read_bytes())
-    validate_capture(response)
+    if response.action == ACTION_CAPTURE:
+        validate_capture(response)
+    elif response.action == ACTION_PING:
+        validate_ping(response)
+        if args.output:
+            parser.error("--output is only valid for capture responses")
+    else:
+        raise ValueError(f"unsupported response action: {response.action}")
     metadata = {
         "status": response.status,
+        "action": response.action,
         "request_id": response.request_id,
         "width": response.width,
         "height": response.height,
@@ -32,7 +40,7 @@ def main() -> int:
         "copy_ms": response.copy_ns / 1_000_000,
         "total_ms": response.total_ns / 1_000_000,
     }
-    if args.output:
+    if args.output and response.action == ACTION_CAPTURE:
         args.output.write_bytes(response.payload)
         metadata["output"] = str(args.output)
     print(json.dumps(metadata, ensure_ascii=False, indent=2))
