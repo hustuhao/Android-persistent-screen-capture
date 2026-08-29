@@ -1,0 +1,60 @@
+package {
+    default_applicable_licenses: ["Android-persistent-screen-capture_license"],
+}
+
+license {
+    name: "Android-persistent-screen-capture_license",
+    visibility: [":__subpackages__"],
+    license_kinds: ["SPDX-license-identifier-Apache-2.0"],
+    license_text: ["LICENSE"],
+}
+
+cc_library_static {
+    name: "libpersistent_screencap_protocol",
+    srcs: ["src/protocol.cpp"],
+    export_include_dirs: ["include"],
+    cpp_std: "c++17",
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}
+
+cc_binary {
+    name: "persistent_screencap",
+    srcs: [
+        "src/capture_actor.cpp",
+        "src/main.cpp",
+        "src/server.cpp",
+        "src/surface_capture_android12.cpp",
+    ],
+    local_include_dirs: ["src"],
+    static_libs: ["libpersistent_screencap_protocol"],
+    shared_libs: [
+        "libbinder",
+        "libgui",
+        "libui",
+        "libutils",
+    ],
+    cpp_std: "c++17",
+    cppflags: ["-fexceptions"],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wunreachable-code",
+    ],
+}
+
+cc_binary {
+    name: "persistent_screencap_ctl",
+    srcs: ["src/client_main.cpp"],
+    static_libs: ["libpersistent_screencap_protocol"],
+    cpp_std: "c++17",
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}

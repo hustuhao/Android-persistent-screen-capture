@@ -1,0 +1,11 @@
+Android Persistent Screen Capture
+Copyright 2026 hustuhao
+
+This product includes an adapted capture sequence based on Android Open Source Project
+frameworks/base/cmds/screencap/screencap.cpp from android-12.0.0_r1.
+
+Copyright (C) 2010 The Android Open Source Project
+Licensed under the Apache License, Version 2.0.
+
+Upstream source:
+https://android.googlesource.com/platform/frameworks/base/+/android-12.0.0_r1/cmds/screencap/screencap.cpp

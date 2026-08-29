@@ -1,0 +1,24 @@
+name: host-tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: Check Python tools
+        run: |
+          python3 -m py_compile tools/*.py tests/test_python_protocol.py
+          python3 -m unittest discover -s tests -p 'test_*.py'

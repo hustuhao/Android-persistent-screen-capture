@@ -1,0 +1,8 @@
+/build*/
+/.idea/
+/.vscode/
+*.raw
+*.rgba
+*.psc
+*.json
+__pycache__/
